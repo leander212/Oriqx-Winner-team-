@@ -69,7 +69,7 @@ Layer 1: PySCF baseline (src/pyscf_baseline.py)
 ## File Structure
 
 ```
-submissions/winners-2026/
+final-submission2/
 ├── README.md                       # team writeup
 ├── results.json                    # required metadata (judged)
 ├── preflight_log.txt               # raw preflight summaries

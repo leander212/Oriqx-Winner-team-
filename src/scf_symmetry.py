@@ -400,7 +400,7 @@ MOLECULES = {
 
 if __name__ == "__main__":
     import sys
-    sys.path.insert(0, "/Users/leander/Desktop/Hackathon QRiQX/pareto/submissions/winners-2026/src")
+    sys.path.insert(0, "/Users/leander/Desktop/final-submission2/src")
 
     from scf_numpy import scf_standard, scf_optimized
     from pyscf_baseline import rhf_reference

@@ -1,5 +1,5 @@
 """
-SCF Engine — Winners 2026
+SCF Engine — DFT Track
 
 Own RHF implementation from scratch for baseline comparison and optimization.
 Step-by-step Restricted Hartree-Fock with configurable convergence strategies.

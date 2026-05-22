@@ -1,4 +1,4 @@
-# Final Submission — Winners 2026
+# Final Submission — DFT Track (Leander)
 
 ## Team
 
@@ -74,17 +74,23 @@ jupyter nbconvert --execute submission.ipynb
 ```
 final-submission2/
   README.md                     This file
-  results.json                  Structured submission metadata and all 12 energies
+  results.json                  Structured submission metadata
   submission.ipynb              Main notebook with 6 sections
   baseline.py                   PySCF RHF reference implementation
+  generate_plots.py             Generates all 10 plots into plots/
   preflight_log.txt             ORIQX preflight results for all 12 modules
-  results_table.txt             Validation across 18 molecules
-  cbs_hybrid_plot.png           3-panel CBS convergence plot
-  cbs_architecture_plot.png     Shot architecture bar chart
-  presentation/
-    results_table.txt           Validation table for presentation
-  pitch/
-    index.html                  5-slide presentation website
+  results_table.txt             Results overview with speedups and accuracy
+  plots/
+    01_hardware_speedup.png     14-24x speedup per module
+    02_time_comparison.png      cpu-only vs cpu+gpu time units
+    03_diis_convergence.png     SCF convergence curves (Standard vs DIIS)
+    04_accuracy_heatmap.png     ORIQX error vs PySCF per module
+    05_cbs_extrapolation.png    3-panel CBS convergence (DZ QPU + TZ local)
+    06_shot_architecture.png    What runs where (QPU vs local)
+    07_pareto_frontier.png      Time vs accuracy tradeoff
+    08_model_comparison.png     SCF Model A/B/C feature matrix
+    09_energy_landscape.png     Basis set convergence per molecule
+    10_dashboard.png            Summary dashboard with all key metrics
   docs/
     models.md                   SCF Model A/B/C descriptions
     strategy.md                 Overall strategy document

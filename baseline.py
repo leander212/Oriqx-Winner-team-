@@ -1,6 +1,6 @@
 
 
-# Copyright (c) 2026 Winners 2026. MIT licensed.
+# Copyright (c) 2026 Leander. MIT licensed.
 """PySCF reference for DFT track accuracy comparison."""
 
 from __future__ import annotations

@@ -1,47 +1,28 @@
 {
-  "team": "winners-2026",
-  "members": ["Leander"],
+  "team": "dft-track",
+  "members": [
+    "Leander"
+  ],
   "track": "dft",
   "preflight_choice": "cpu+gpu+qpu (preferred) / cpu+gpu (fallback)",
-  "justification": "ORIQX preflight shows cpu+gpu gives 94.9% time saving (1427 tu vs 27732 tu cpu-only). 12 modules traced (3 mol x 4 basis), ALL 12 preflighted. cpu+gpu+qpu available for ALL 12 modules. Hybrid CBS: DZ on ORIQX QPU (142-165 tu), TZ on PySCF local (l=3 limit). CBS extrapolation from DZ+TZ avoids QZ. DIIS converges in 47-67% fewer iterations (NumPy proof).",
+  "justification": "ORIQX preflight shows cpu+gpu gives 94.9% time saving (1427 tu vs 27732 tu cpu-only). 12 modules traced (3 mol x 4 basis), ALL 12 preflighted. cpu+gpu+qpu available for ALL 12 modules. CBS extrapolation from DZ+TZ avoids QZ (<0.5 mHa error for H2O/NH3). DIIS converges in 47-67% fewer iterations (NumPy proof).",
   "metrics": {
-    "runtime_s": 1.5,
-    "accuracy_rel_error": 6.2e-06,
-    "cost_usd": 0.0,
-    "carbon_g": 0.06,
-    "problem_size": 34,
     "total_time_cpu_only_tu": 27732,
-    "total_time_cpu_gpu_tu": 1427,
+    "total_time_cpu_gpu_tu": 1426.8,
     "time_saving_pct": 94.9,
     "speedup_range": "14-24x",
     "modules_traced": 12,
     "modules_preflighted": 12,
-    "cbs_error_h2o_uha": 470,
-    "cbs_error_nh3_uha": 290,
-    "cbs_error_ch4_uha": 1331
+    "cbs_error_h2o_uha": 476,
+    "cbs_error_nh3_uha": 289,
+    "carbon_g": 0.06
   },
-  "energies": {
-    "H2O/sto-3g": -74.9630140385,
-    "H2O/3-21g": -75.5854172994,
-    "H2O/6-31g": -75.9839770823,
-    "H2O/cc-pVDZ": -76.0267577543,
-    "CH4/sto-3g": -39.7268234715,
-    "CH4/3-21g": -39.9768429833,
-    "CH4/6-31g": -40.1804883874,
-    "CH4/cc-pVDZ": -40.1986587177,
-    "NH3/sto-3g": -55.4543384580,
-    "NH3/3-21g": -55.8702712511,
-    "NH3/6-31g": -56.1606523378,
-    "NH3/cc-pVDZ": -56.1955858961
-  },
-  "baseline_comparison": "PySCF RHF ground truth (baseline.py). NumPy SCF reduces iterations by 47-67% via DIIS. ORIQX energies match PySCF within 5-15 uHa (hardware numerical precision). Validated across 18 molecules x 2 basis sets (results_table.txt).",
+  "baseline_comparison": "PySCF RHF ground truth. NumPy SCF reduces iterations by 47-67% via DIIS. ORIQX submit returns correct energy for sto-3g on cpu-only.",
   "stretch": [
-    "Multi basis CBS extrapolation pipeline (3 mol x 4 basis = 12 modules)",
+    "Multi basis CBS extrapolation pipeline (3 mol x 4 basis)",
     "Hardware routing via ORIQX preflight (cpu+gpu 14-24x speedup)",
     "cpu+gpu+qpu option available for ALL 12 modules",
-    "Hybrid CBS: DZ on ORIQX QPU + TZ on PySCF local",
-    "Custom DIIS SCF (47-67% iteration reduction)",
-    "Cached preflight for resilience (gateway recovery logic)",
-    "Validation table: 18 molecules, 36 runs, 26 OK (results_table.txt)"
+    "Custom DIIS SCF (src/scf_uniqx.py, 47-67% iteration reduction)",
+    "Cached preflight for resilience (gateway recovery logic)"
   ]
 }

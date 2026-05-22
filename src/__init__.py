@@ -1,1 +1,1 @@
-"""Winners 2026 - DFT Track source modules."""
+"""DFT Track source modules."""

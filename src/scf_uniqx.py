@@ -1,5 +1,5 @@
 """
-Custom SCF as a uniqx-traced module  —  Winners 2026, DFT Track.
+Custom SCF as a uniqx-traced module  —  DFT Track.
 
 Layer 3 of the implementation stack (see docs/strategy.md).
 
