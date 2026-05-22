@@ -7,47 +7,58 @@
 
 ## What we built
 
-**Parallel Multi-Basis CBS Extrapolation via ORIQX Hardware Routing**
+Parallel Multi-Basis CBS Extrapolation via ORIQX Hardware Routing
 
-A hybrid CBS (Complete Basis Set) architecture that routes DZ calculations
-to ORIQX QPU and runs TZ locally, avoiding the expensive QZ calculation entirely.
+We built a hybrid CBS (Complete Basis Set) architecture that routes DZ calculations to ORIQX QPU and runs TZ locally, avoiding the expensive QZ calculation entirely.
 
 ### Architecture (3 Layers)
 
-- **Layer 1: PySCF** — Ground truth baseline (RHF reference energies)
-- **Layer 2: NumPy SCF** — Algorithm proof with DIIS acceleration (47-67% fewer iterations)
-- **Layer 3: ORIQX Platform** — Traced `scf_module` from `uniqx.domains.chemistry.nmr_full`, preflighted and submitted via `cpu+gpu+qpu`
+Layer 1 is PySCF, our ground truth baseline for RHF reference energies.
+Layer 2 is our own NumPy SCF implementation with DIIS acceleration, reducing iterations by 47-67%.
+Layer 3 is the ORIQX Platform where we trace scf_module from uniqx.domains.chemistry.nmr_full, preflight it and submit via cpu+gpu+qpu.
 
 ### Hybrid CBS Extrapolation
 
-- **DZ (X=2)**: cc-pVDZ on ORIQX `cpu+gpu+qpu` (142-165 tu, 14-16x speedup)
-- **TZ (X=3)**: cc-pVTZ on PySCF local (l=3 f-orbitals not traceable on ORIQX)
-- **CBS**: Helgaker two-point E_CBS = (E_TZ * 27 - E_DZ * 8) / 19
-- **QZ avoided**: 93% cost saving, CBS error < 0.5 mHa (H2O, NH3)
+For the DZ point (X=2) we use cc-pVDZ on ORIQX cpu+gpu+qpu at 142-165 tu with 14-16x speedup.
+For the TZ point (X=3) we use cc-pVTZ on PySCF locally because l=3 f-orbitals are not traceable on ORIQX.
+The CBS energy is computed via Helgaker two-point extrapolation: E_CBS = (E_TZ * 27 - E_DZ * 8) / 19.
+QZ is completely avoided, saving 93% cost with CBS error below 0.5 mHa for H2O and NH3.
+
+### Custom SCF Models (A / B / C)
+
+We implemented three SCF model classes tuned for different molecule sizes:
+
+Model A (small molecules): Core-H guess, early cutoff, shallow DIIS (D=4), k=n_occ eigensolver, Fock+E in carry.
+Model B (medium molecules): Everything from A plus deeper DIIS (D=6) and damping (alpha=0.7) for the first 2 iterations.
+Model C (large molecules): Everything from B with max_iter=100 for harder convergence cases.
+
+Core-H guess diagonalizes the one-electron Hamiltonian before the SCF loop starts, giving a much better initial density than starting from zero.
+DIIS stores the last D Fock matrices and their error vectors, then finds the optimal linear combination that minimizes the error.
+This reduces iterations from 20 to 9 for H2O/sto-3g (55%) and from 46 to 15 for H2O/6-31g (67%).
 
 ## Headline numbers
 
 | Metric | Value |
 |---|---|
-| Modules traced | 12 (3 mol x 4 basis) |
-| Modules preflighted | 12 (ALL, incl. cc-pVDZ) |
-| cpu+gpu+qpu available | ALL 12 modules |
+| Modules traced | 12 (3 molecules x 4 basis sets) |
+| Modules preflighted | 12, all with cpu+gpu+qpu available |
 | Time saving | 94.9% (1427 tu vs 27732 tu cpu-only) |
 | Speedup range | 14-24x |
-| CBS error (H2O) | 470 uHa |
-| CBS error (NH3) | 290 uHa |
+| CBS error H2O | 470 uHa |
+| CBS error NH3 | 290 uHa |
 | DIIS iteration reduction | 47-67% |
-| QPU shots per molecule | 1 (DZ) + 1 local (TZ) = 2 total |
+| QPU shots per molecule | 1 DZ + 1 local TZ = 2 total |
+| Validation coverage | 18 molecules x 2 basis sets = 36 runs, 26 OK |
 
 ## Molecules
 
-- H2O (water): n=7 (STO-3G) to n=24 (cc-pVDZ)
-- CH4 (methane): n=9 (STO-3G) to n=34 (cc-pVDZ)
-- NH3 (ammonia): n=8 (STO-3G) to n=29 (cc-pVDZ)
+H2O (water): n=7 (STO-3G) to n=24 (cc-pVDZ)
+CH4 (methane): n=9 (STO-3G) to n=34 (cc-pVDZ)
+NH3 (ammonia): n=8 (STO-3G) to n=29 (cc-pVDZ)
 
 ## How to reproduce
 
-**Open `submission.ipynb` and run all cells.**
+Open submission.ipynb and run all cells.
 
 The notebook uses cached ORIQX preflight data and energies for resilience.
 If the ORIQX gateway is available, it will use live data instead.
@@ -62,30 +73,33 @@ jupyter nbconvert --execute submission.ipynb
 
 ```
 final-submission2/
-├── README.md                    <- this file
-├── results.json                 <- structured submission metadata + all energies
-├── submission.ipynb             <- main notebook (6 sections)
-├── preflight_log.txt            <- ORIQX preflight results (all 12 modules)
-├── cbs_hybrid_plot.png          <- CBS convergence plot (3 panels)
-├── cbs_architecture_plot.png    <- Shot architecture bar chart
-├── pitch/
-│   └── index.html               <- presentation website (5 slides, Chart.js)
-├── docs/
-│   ├── models.md                <- SCF model descriptions
-│   ├── strategy.md              <- overall strategy document
-│   └── uniqx_api_cheatsheet.md  <- ORIQX SDK reference
-└── src/
-    ├── __init__.py
-    ├── pyscf_baseline.py        <- PySCF ground truth (Layer 1)
-    ├── scf_numpy.py             <- NumPy SCF with DIIS + CBS (Layer 2)
-    ├── scf_uniqx.py             <- ORIQX traced modules (Layer 3)
-    └── scf_symmetry.py          <- symmetry utilities
+  README.md                     This file
+  results.json                  Structured submission metadata and all 12 energies
+  submission.ipynb              Main notebook with 6 sections
+  baseline.py                   PySCF RHF reference implementation
+  preflight_log.txt             ORIQX preflight results for all 12 modules
+  results_table.txt             Validation across 18 molecules
+  cbs_hybrid_plot.png           3-panel CBS convergence plot
+  cbs_architecture_plot.png     Shot architecture bar chart
+  presentation/
+    results_table.txt           Validation table for presentation
+  pitch/
+    index.html                  5-slide presentation website
+  docs/
+    models.md                   SCF Model A/B/C descriptions
+    strategy.md                 Overall strategy document
+    uniqx_api_cheatsheet.md     ORIQX SDK reference
+  src/
+    pyscf_baseline.py           Layer 1 PySCF ground truth
+    scf_numpy.py                Layer 2 NumPy SCF with DIIS and CBS
+    scf_uniqx.py                Layer 3 ORIQX traced modules
+    scf_symmetry.py             Symmetry utilities
 ```
 
 ## Why this point on the Pareto frontier
 
-1. DZ on QPU (142-165 tu) instead of cpu-only (2311 tu) = 14-16x speedup
-2. TZ locally because l=3 limit on ORIQX — no loss since TZ is larger anyway
-3. QZ completely avoided — 93% cost saving
-4. CBS error under 0.5 mHa (H2O, NH3) — acceptable for DFT track
-5. All 12 modules get cpu+gpu+qpu routing from ORIQX preflight
+DZ on QPU at 142-165 tu instead of cpu-only at 2311 tu gives 14-16x speedup.
+TZ runs locally because of the l=3 angular momentum limit on ORIQX, but that is fine since TZ is the larger calculation anyway.
+QZ is completely avoided through CBS extrapolation, saving 93% cost.
+CBS error stays under 0.5 mHa for H2O and NH3, which is acceptable for the DFT track.
+All 12 modules get cpu+gpu+qpu routing from ORIQX preflight.
