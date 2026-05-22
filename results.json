@@ -1,7 +1,7 @@
 {
-  "team": "dft-track",
+  "team": "team-track-dft",
   "members": [
-    "Leander"
+    "Team Track DFT"
   ],
   "track": "dft",
   "preflight_choice": "cpu+gpu+qpu (preferred) / cpu+gpu (fallback)",

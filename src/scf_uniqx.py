@@ -5,26 +5,26 @@ Layer 3 of the implementation stack (see docs/strategy.md).
 
 Module catalogue
 ----------------
-  build_module     : HAUPTEINSTIEGSPUNKT — waehlt automatisch A/B/C
-  build_module_A   : Klasse A  — Core-H Guess + while_loop + Damping + k=n_occ
-  build_module_B   : Klasse B  — Klasse A + DIIS-Beschleunigung (Pulay 1980)
-  build_module_C   : Klasse C  — Klasse B mit konservativen Defaults
-  compare_modules  : side-by-side IR-Vergleich aller Modelle
+  build_module     : MAIN ENTRY POINT — automatically selects A/B/C
+  build_module_A   : Model A  — Core-H Guess + while_loop + Damping + k=n_occ
+  build_module_B   : Model B  — Model A + DIIS acceleration (Pulay 1980)
+  build_module_C   : Model C  — Model B with conservative defaults
+  compare_modules  : side-by-side IR comparison of all models
 
-Automatische Klassenwahl (build_module)
----------------------------------------
-  n_basis <= 9   → Modell A  (H2O/sto-3g, CH4/sto-3g)
-  n_basis <= 20  → Modell B  (CH3OH/sto-3g, H2O/6-31g)
-  n_basis >  20  → Modell C  (grosse Systeme)
+Automatic model selection (build_module)
+----------------------------------------
+  n_basis <= 9   → Model A  (H2O/sto-3g, CH4/sto-3g)
+  n_basis <= 20  → Model B  (CH3OH/sto-3g, H2O/6-31g)
+  n_basis >  20  → Model C  (large systems)
 
-Optimierungen vs. Built-in rhf_module (hartree_fock.py)
+Optimizations vs. built-in rhf_module (hartree_fock.py)
 -------------------------------------------------------
-  OPT 1  Core-Hamiltonian Initial Guess  (statt D=0)
-  OPT 2  while_loop + |dE|<tol          (statt fori_loop mit fester Iteration)
-  OPT 3  Damping fuer die ersten N Iterationen
-  OPT 4  k=n_occ in ux.eigs             (statt k=n, nur besetzte Orbitale)
-  OPT 5  Fock + Energie im Carry        (kein extra coulomb_jk nach dem Loop)
-  OPT 6  DIIS-Beschleunigung            (Modell B/C: Pulay-Extrapolation)
+  OPT 1  Core-Hamiltonian Initial Guess  (instead of D=0)
+  OPT 2  while_loop + |dE|<tol          (instead of fori_loop with fixed iteration)
+  OPT 3  Damping for the first N iterations
+  OPT 4  k=n_occ in ux.eigs             (instead of k=n, only occupied orbitals)
+  OPT 5  Fock + energy in carry          (no extra coulomb_jk after the loop)
+  OPT 6  DIIS acceleration              (Model B/C: Pulay extrapolation)
 """
 
 from __future__ import annotations
@@ -46,39 +46,38 @@ except ImportError:
 
 
 # ===================================================================
-#  Klasse A  —  Custom SCF
+#  Model A  —  Custom SCF
 # ===================================================================
 #
-#  WARUM DIESE OPTIMIERUNGEN?
+#  WHY THESE OPTIMIZATIONS?
 #
-#  Das Built-in rhf_module hat drei strukturelle Schwaechen:
+#  The built-in rhf_module has three structural weaknesses:
 #
-#  (a) D=0-Startdichte.  Die Dichtematrix startet bei Null. Das ist
-#      weit vom konvergierten Zustand entfernt — der SCF braucht
-#      ~20 Iterationen fuer H2O/sto-3g.  LOESUNG: Wir diagonalisieren
-#      die Core-Hamiltonian H_core einmal VOR dem Loop und bauen daraus
-#      eine Startdichte. Das gibt ~9 Iterationen.
+#  (a) D=0 initial density.  The density matrix starts at zero. This is
+#      far from the converged state — the SCF needs ~20 iterations for
+#      H2O/sto-3g.  SOLUTION: We diagonalize the core Hamiltonian
+#      H_core once BEFORE the loop and build an initial density from it.
+#      This gives ~9 iterations.
 #
-#  (b) fori_loop mit fester Iterationszahl.  Auch wenn die Energie
-#      schon nach 9 Iterationen konvergiert ist, laeuft der Loop
-#      weiter bis max_iter=50.  Das sind 41 verschwendete coulomb_jk
-#      Aufrufe (jeweils O(n^4)).  LOESUNG: while_loop mit
-#      Abbruchbedingung |dE| < 1e-8.
+#  (b) fori_loop with fixed iteration count.  Even if the energy has
+#      already converged after 9 iterations, the loop continues until
+#      max_iter=50.  That is 41 wasted coulomb_jk calls (each O(n^4)).
+#      SOLUTION: while_loop with termination condition |dE| < 1e-8.
 #
-#  (c) Extra coulomb_jk NACH dem Loop.  Das Built-in berechnet die
-#      Fock-Matrix nochmal ausserhalb des Loops fuer die finale
-#      Energie.  LOESUNG: Wir tragen die Fock-Matrix und die Energie
-#      im Carry mit — null zusaetzliche coulomb_jk-Aufrufe.
+#  (c) Extra coulomb_jk AFTER the loop.  The built-in recomputes the
+#      Fock matrix outside the loop for the final energy.  SOLUTION:
+#      We carry the Fock matrix and the energy in the carry — zero
+#      additional coulomb_jk calls.
 #
-#  Zusaetzlich:
+#  Additionally:
 #
-#  (d) k=n in ux.eigs.  Das Built-in loest das VOLLE Eigenproblem
-#      (alle n Eigenvektoren).  Wir brauchen nur die n_occ niedrigsten
-#      — das ist ein kleineres Problem und spart Rechenzeit.
+#  (d) k=n in ux.eigs.  The built-in solves the FULL eigenproblem
+#      (all n eigenvectors).  We only need the n_occ lowest — this is
+#      a smaller problem and saves computation time.
 #
-#  (e) Damping.  Fuer polare Molekuele (H2O, NH3, HF) oszilliert die
-#      Dichte in den ersten Iterationen stark.  Lineares Damping
-#      D_new = alpha*D_new + (1-alpha)*D_old glaettet das ab.
+#  (e) Damping.  For polar molecules (H2O, NH3, HF) the density
+#      oscillates strongly in the first iterations.  Linear damping
+#      D_new = alpha*D_new + (1-alpha)*D_old smooths this out.
 #
 # ===================================================================
 
@@ -91,56 +90,56 @@ def build_module_A(
     alpha: float = 0.7,
     damp_iters: int = 2,
 ):
-    """Klasse-A SCF-Modul als traced ir.Module.
+    """Model-A SCF module as a traced ir.Module.
 
     Parameters
     ----------
     atoms : list of (symbol, [x, y, z])
-        Molekuelgeometrie in Angstrom.
+        Molecular geometry in Angstrom.
     basis_info : BasisInfo
-        Ergebnis von ``extract_basis(atoms, basis_name)``.
+        Result of ``extract_basis(atoms, basis_name)``.
     max_iter : int
-        Maximale SCF-Iterationen (Abbruch wenn konvergiert).
+        Maximum SCF iterations (terminates when converged).
     tol : float
-        Konvergenzschwelle fuer |dE| in Hartree.
+        Convergence threshold for |dE| in Hartree.
     alpha : float
-        Anteil der neuen Dichte beim Damping (0 < alpha <= 1).
+        Fraction of the new density during damping (0 < alpha <= 1).
     damp_iters : int
-        Anzahl der gedaempften Iterationen am Anfang.
+        Number of damped iterations at the beginning.
 
     Returns
     -------
     ir.Module
-        Traced Modul fuer ``uniqx.preflight()`` / ``uniqx.submit()``.
+        Traced module for ``uniqx.preflight()`` / ``uniqx.submit()``.
     """
     if not _UNIQX_AVAILABLE:
         raise ImportError("uniqx SDK is required to build the traced module.")
 
     # ------------------------------------------------------------------
-    # Compile-time Konstanten  (werden fest ins IR eingebacken)
+    # Compile-time constants  (baked into the IR)
     # ------------------------------------------------------------------
-    n       = basis_info.n_basis          # Anzahl AO-Basisfunktionen
-    n2      = n * n                       # Groesse einer flat n x n Matrix
-    n_occ   = basis_info.n_electrons // 2 # besetzte Raumorbitale
+    n       = basis_info.n_basis          # number of AO basis functions
+    n2      = n * n                       # size of a flat n x n matrix
+    n_occ   = basis_info.n_electrons // 2 # occupied spatial orbitals
     n_atoms = basis_info.n_atoms
-    np_     = basis_info.n_prim           # max Primitiven pro Kontraktion
+    np_     = basis_info.n_prim           # max primitives per contraction
     lmax    = basis_info.lmax
     e_nuc   = basis_info.nuclear_repulsion
     T       = types.tensor
 
     # ------------------------------------------------------------------
-    # Carry-Layout
+    # Carry layout
     # ------------------------------------------------------------------
-    # Der while_loop traegt einen einzigen flachen f64-Vektor ("carry")
-    # durch alle Iterationen.  Darin packen wir:
+    # The while_loop carries a single flat f64 vector ("carry") through
+    # all iterations.  We pack the following into it:
     #
-    #   Offset      Feld               Groesse   Zweck
+    #   Offset      Field              Size      Purpose
     #   ─────────   ──────────────     ───────   ─────────────────────
-    #   0           Dichtematrix P     n2        aktuelle Dichte (flat)
-    #   n2          Fock-Matrix  F     n2        OPT 5: Fock mitfuehren
-    #   2*n2        Energie      E     1         aktuelle Gesamtenergie
+    #   0           Density matrix P   n2        current density (flat)
+    #   n2          Fock matrix  F     n2        OPT 5: carry Fock along
+    #   2*n2        Energy       E     1         current total energy
     #   2*n2+1      Delta-E     dE     1         E(iter) - E(iter-1)
-    #   2*n2+2      Counter     ct     1         zaehlt von max_iter runter
+    #   2*n2+2      Counter     ct     1         counts down from max_iter
     #
     carry_size = 2 * n2 + 3
 
@@ -151,24 +150,24 @@ def build_module_A(
     OFF_CT = OFF_DE + 1
 
     # ==================================================================
-    # Traced Funktion  —  wird beim Aufruf kompiliert und als IR zurueck-
-    # gegeben.  Alles innerhalb von @to_module wird NICHT sofort
-    # ausgefuehrt, sondern nur aufgezeichnet ("traced").
+    # Traced function  —  compiled on invocation and returned as IR.
+    # Everything inside @to_module is NOT executed immediately but only
+    # recorded ("traced").
     # ==================================================================
 
     @to_module
     def _scf(exps_in, coeffs_in, centers_in, ang_in, atom_coords_in, charges_in):
 
         # ==============================================================
-        # PHASE 1:  Inputs von flach nach Matrix reshapen
+        # PHASE 1:  Reshape inputs from flat to matrix form
         # ==============================================================
-        # extract_basis liefert alle Daten als flache Listen.  Die
-        # Chemie-Kernels erwarten aber 2D-Tensoren.
+        # extract_basis returns all data as flat lists.  The chemistry
+        # kernels expect 2D tensors.
         #
-        #   exps    [n, np_]    Exponenten der Gauss-Primitiven
-        #   coeffs  [n, np_]    Kontraktionskoeffizienten
-        #   centers [n, 3]      Zentren der Basisfunktionen (x,y,z)
-        #   ang     [n, 3]      Drehimpulsquantenzahlen (lx,ly,lz)
+        #   exps    [n, np_]    Gaussian primitive exponents
+        #   coeffs  [n, np_]    contraction coefficients
+        #   centers [n, 3]      basis function centers (x,y,z)
+        #   ang     [n, 3]      angular momentum quantum numbers (lx,ly,lz)
         # ==============================================================
         exps    = ux.reshape(exps_in,    shape=[n, np_], result_type=T("f64", [n, np_]))
         coeffs  = ux.reshape(coeffs_in,  shape=[n, np_], result_type=T("f64", [n, np_]))
@@ -179,16 +178,16 @@ def build_module_A(
         )
 
         # ==============================================================
-        # PHASE 2:  Ein-Elektronen-Integrale  S, T, V, H_core
+        # PHASE 2:  One-electron integrals  S, T, V, H_core
         # ==============================================================
-        # Diese werden nur EINMAL berechnet (vor dem Loop).
+        # These are computed only ONCE (before the loop).
         #
-        #   S = Overlap-Matrix        <i|j>
-        #   T = kinetische Energie    <i|-1/2 nabla^2|j>
-        #   V = Kern-Anziehung        <i|-Z_A/r_A|j>
-        #   H_core = T + V            Ein-Elektronen-Hamiltonian
+        #   S = overlap matrix        <i|j>
+        #   T = kinetic energy        <i|-1/2 nabla^2|j>
+        #   V = nuclear attraction    <i|-Z_A/r_A|j>
+        #   H_core = T + V            one-electron Hamiltonian
         #
-        # Die Kernels geben FLACHE Tensoren zurueck (n*n Elemente).
+        # The kernels return FLAT tensors (n*n elements).
         # ==============================================================
         s_flat = overlap(exps, coeffs, centers, ang,
                          n_basis=n, n_prim=np_, lmax=lmax)
@@ -203,23 +202,23 @@ def build_module_A(
         hcore_mat = ux.reshape(hcore_flat, shape=[n, n], result_type=T("f64", [n, n]))
 
         # ==============================================================
-        # PHASE 3:  Orthogonalisierungsmatrix  X = S^{-1/2}
+        # PHASE 3:  Orthogonalization matrix  X = S^{-1/2}
         # ==============================================================
-        # Das SCF-Verfahren arbeitet in einer orthogonalen Basis.  Dazu
-        # brauchen wir X, das die AO-Basis orthonormalisiert:
+        # The SCF procedure works in an orthogonal basis.  For this we
+        # need X, which orthonormalizes the AO basis:
         #
-        #   S = U diag(lambda) U^T       (Eigenwertzerlegung)
+        #   S = U diag(lambda) U^T       (eigenvalue decomposition)
         #   X = U diag(1/sqrt(lambda)) U^T
         #
-        # Dann gilt:  X^T S X = I  (Einheitsmatrix)
+        # Then:  X^T S X = I  (identity matrix)
         #
-        # WICHTIG: Lineare Abhaengigkeiten (eigval < 1e-7) werden
-        # gedropt statt geclampt, genau wie im Built-in.  Sonst gibt
-        # es 1/sqrt(~0) = Inf → NaN in der gesamten Rechnung.
+        # IMPORTANT: Linear dependencies (eigval < 1e-7) are dropped
+        # instead of clamped, just like in the built-in.  Otherwise
+        # 1/sqrt(~0) = Inf → NaN in the entire computation.
         # ==============================================================
         eigvals, eigvecs = ux.eigs(s_mat, hermitian=True, k=n, which="smallest")
 
-        # Droppe lineare Abhaengigkeiten
+        # Drop linear dependencies
         keep          = ux.compare(eigvals, 1e-7, direction=">")
         eigvals_safe  = ux.max(eigvals, 1e-12)
         inv_sqrt_raw  = ux.div(1.0, ux.sqrt(eigvals_safe))
@@ -233,23 +232,23 @@ def build_module_A(
         eigvecs_t = ux.transpose(eigvecs, [1, 0], result_type=T("f64", [n, n]))
         x_mat     = ux.matmul(scaled, eigvecs_t)
 
-        # X^T vorberechnen — wird in jeder Iteration gebraucht
+        # Precompute X^T — needed in every iteration
         x_t = ux.transpose(x_mat, [1, 0], result_type=T("f64", [n, n]))
 
         # ==============================================================
         # PHASE 4:  OPT 1  Core-Hamiltonian Initial Guess
         # ==============================================================
-        # Statt D=0 diagonalisieren wir H_core in der orthogonalen
-        # Basis und bauen daraus eine Startdichte.  Das ist die
-        # einfachste Form eines "guten" Initial Guess.
+        # Instead of D=0, we diagonalize H_core in the orthogonal basis
+        # and build an initial density from it.  This is the simplest
+        # form of a "good" initial guess.
         #
-        #   H'_core = X^T H_core X     (transformieren)
-        #   H'_core c' = epsilon c'    (diagonalisieren)
-        #   C = X c'                   (zuruecktransformieren)
-        #   P = 2 * C_occ C_occ^T     (Dichte aus besetzten Orbitalen)
+        #   H'_core = X^T H_core X     (transform)
+        #   H'_core c' = epsilon c'    (diagonalize)
+        #   C = X c'                   (back-transform)
+        #   P = 2 * C_occ C_occ^T     (density from occupied orbitals)
         #
-        # OPT 4:  k=n_occ statt k=n — wir brauchen nur die n_occ
-        # niedrigsten Eigenvektoren fuer die besetzte Dichte.
+        # OPT 4:  k=n_occ instead of k=n — we only need the n_occ
+        # lowest eigenvectors for the occupied density.
         # ==============================================================
         hcore_prime = ux.matmul(ux.matmul(x_t, hcore_mat), x_mat)
 
@@ -258,7 +257,7 @@ def build_module_A(
         c0_t     = ux.transpose(c0, [1, 0], result_type=T("f64", [n_occ, n]))
         p_init   = ux.matmul(c0, c0_t) * 2.0              # [n, n]
 
-        # Initiale Fock-Matrix aus der Startdichte
+        # Initial Fock matrix from the initial density
         # F = H_core + J - 0.5*K   (J=Coulomb, K=Exchange)
         j0_flat, k0_flat = coulomb_jk(exps, coeffs, centers, ang, p_init,
                                       n_basis=n, n_prim=np_, lmax=lmax)
@@ -266,23 +265,23 @@ def build_module_A(
         k0 = ux.reshape(k0_flat, shape=[n, n], result_type=T("f64", [n, n]))
         f_init = hcore_mat + j0 - k0 * 0.5
 
-        # Initiale Energie  E = 0.5 * tr(P (H + F)) + E_nuc
+        # Initial energy  E = 0.5 * tr(P (H + F)) + E_nuc
         ph0    = ux.matmul(p_init, hcore_mat + f_init)
         e_el0  = ux.trace(ph0, result_type=T("f64", [])) * 0.5
         e_tot0 = e_el0 + e_nuc
 
         # ==============================================================
-        # PHASE 5:  Carry packen
+        # PHASE 5:  Pack carry
         # ==============================================================
-        # Der while_loop braucht einen einzelnen Tensor als Zustand.
-        # Wir packen alles in einen flachen Vektor:
+        # The while_loop needs a single tensor as state.  We pack
+        # everything into a flat vector:
         #   [P_flat | F_flat | E | dE | counter]
         # ==============================================================
         p_flat_init = ux.reshape(p_init,  shape=[n2], result_type=T("f64", [n2]))
         f_flat_init = ux.reshape(f_init,  shape=[n2], result_type=T("f64", [n2]))
         e_1         = ux.reshape(e_tot0,  shape=[1],  result_type=T("f64", [1]))
 
-        # dE startet bei 1e10 damit der Loop mindestens 1x laeuft
+        # dE starts at 1e10 so the loop runs at least once
         z1 = ux.slice(p_flat_init,
                        start_indices=[0], limit_indices=[1],
                        result_type=T("f64", [1])) * 0.0
@@ -295,10 +294,10 @@ def build_module_A(
         )
 
         # ==============================================================
-        # PHASE 6:  OPT 2  while_loop mit Energiekonvergenz
+        # PHASE 6:  OPT 2  while_loop with energy convergence
         # ==============================================================
 
-        # -- Bedingung: Weitermachen solange |dE| > tol UND counter > 0
+        # -- Condition: continue as long as |dE| > tol AND counter > 0
         def scf_cond(carry):
             de = ux.slice(carry,
                           start_indices=[OFF_DE], limit_indices=[OFF_DE + 1],
@@ -309,17 +308,17 @@ def build_module_A(
             de_s = ux.reshape(de, shape=[], result_type=T("f64", []))
             ct_s = ux.reshape(ct, shape=[], result_type=T("f64", []))
 
-            # |dE| / tol > 1  bedeutet "noch nicht konvergiert"
-            # min(counter, |dE|/tol) > 0.5  ist True wenn BEIDES gilt:
-            #   - counter > 0  (noch Iterationen uebrig)
-            #   - |dE| > tol   (noch nicht konvergiert)
+            # |dE| / tol > 1  means "not yet converged"
+            # min(counter, |dE|/tol) > 0.5  is True when BOTH hold:
+            #   - counter > 0  (iterations remaining)
+            #   - |dE| > tol   (not yet converged)
             scaled = ux.abs(de_s) * (1.0 / tol)
             indicator = ux.min(ct_s, scaled)
             return indicator > 0.5
 
-        # -- Body: eine SCF-Iteration ----------------------------------
+        # -- Body: one SCF iteration ------------------------------------
         def scf_body(carry):
-            # ---- Carry auspacken ----
+            # ---- Unpack carry ----
             p_flat = ux.slice(carry,
                               start_indices=[OFF_P], limit_indices=[OFF_P + n2],
                               result_type=T("f64", [n2]))
@@ -335,8 +334,8 @@ def build_module_A(
 
             density = ux.reshape(p_flat, shape=[n, n], result_type=T("f64", [n, n]))
 
-            # ---- Fock-Matrix bauen ----
-            # Zwei-Elektronen-Integrale: coulomb_jk gibt J und K zurueck
+            # ---- Build Fock matrix ----
+            # Two-electron integrals: coulomb_jk returns J and K
             #   J(i,j) = sum_kl P(k,l) (ij|kl)   Coulomb
             #   K(i,j) = sum_kl P(k,l) (ik|jl)   Exchange
             #   F = H_core + J - 0.5*K
@@ -346,25 +345,25 @@ def build_module_A(
             k_mat = ux.reshape(k_flat, shape=[n, n], result_type=T("f64", [n, n]))
             fock  = hcore_mat + j_mat - k_mat * 0.5
 
-            # ---- Fock transformieren & diagonalisieren ----
-            # F' = X^T F X        (in orthogonale Basis)
-            # F' c' = eps c'      (Eigenproblem loesen)
-            # C = X c'            (MO-Koeffizienten zurueck)
+            # ---- Transform Fock & diagonalize ----
+            # F' = X^T F X        (into orthogonal basis)
+            # F' c' = eps c'      (solve eigenproblem)
+            # C = X c'            (MO coefficients back)
             fp = ux.matmul(ux.matmul(x_t, fock), x_mat)
 
-            # OPT 4: k=n_occ — nur besetzte Orbitale
+            # OPT 4: k=n_occ — only occupied orbitals
             _eps, cp = ux.eigs(fp, hermitian=True, k=n_occ, which="smallest")
             c_occ    = ux.matmul(x_mat, cp)               # [n, n_occ]
             c_occ_t  = ux.transpose(c_occ, [1, 0], result_type=T("f64", [n_occ, n]))
             p_new    = ux.matmul(c_occ, c_occ_t) * 2.0    # [n, n]
 
-            # ---- OPT 3: Damping fuer die ersten Iterationen ----
-            # counter startet bei max_iter und zaehlt runter.
+            # ---- OPT 3: Damping for the first iterations ----
+            # counter starts at max_iter and counts down.
             # Iteration i = max_iter - counter.
-            # Dampen wenn counter > max_iter - damp_iters  (d.h. i < damp_iters).
+            # Damp when counter > max_iter - damp_iters  (i.e. i < damp_iters).
             #
-            # Damping-Formel:  P_final = alpha * P_new + (1-alpha) * P_old
-            # Beispiel alpha=0.7: 70% neue Dichte, 30% alte Dichte.
+            # Damping formula:  P_final = alpha * P_new + (1-alpha) * P_old
+            # Example alpha=0.7: 70% new density, 30% old density.
             ct_s = ux.reshape(ct, shape=[], result_type=T("f64", []))
             damp_threshold = float(max_iter - damp_iters) - 0.5
             should_damp = ct_s > damp_threshold
@@ -373,7 +372,7 @@ def build_module_A(
             p_damped     = p_new_flat * alpha + p_flat * (1.0 - alpha)
             p_final_flat = ux.select(should_damp, p_damped, p_new_flat)
 
-            # ---- OPT 5: Energie direkt aus dem aktuellen Fock ----
+            # ---- OPT 5: Energy directly from the current Fock ----
             # E_el = 0.5 * tr(P (H + F))
             # E_tot = E_el + E_nuc
             p_final = ux.reshape(p_final_flat, shape=[n, n], result_type=T("f64", [n, n]))
@@ -381,7 +380,7 @@ def build_module_A(
             e_el    = ux.trace(ph, result_type=T("f64", [])) * 0.5
             e_tot   = e_el + e_nuc
 
-            # ---- Carry neu packen ----
+            # ---- Repack carry ----
             f_flat_new = ux.reshape(fock,  shape=[n2], result_type=T("f64", [n2]))
             e_new      = ux.reshape(e_tot, shape=[1],  result_type=T("f64", [1]))
             de_new     = e_new - e_prev
@@ -392,10 +391,10 @@ def build_module_A(
                 axis=0, result_type=T("f64", [carry_size]),
             )
 
-        # ---- Loop ausfuehren ----
+        # ---- Run loop ----
         conv_carry = ux.while_loop(scf_cond, scf_body, carry_init)
 
-        # ---- OPT 5: Energie direkt extrahieren (kein extra coulomb_jk) ----
+        # ---- OPT 5: Extract energy directly (no extra coulomb_jk) ----
         e_final = ux.slice(conv_carry,
                            start_indices=[OFF_E], limit_indices=[OFF_E + 1],
                            result_type=T("f64", [1]))
@@ -403,7 +402,7 @@ def build_module_A(
 
         return e_scalar
 
-    # -- Traced Funktion mit den Basis-Inputs aufrufen --
+    # -- Call the traced function with the basis inputs --
     return _scf(
         basis_info.exps_flat,
         basis_info.coeffs_flat,
@@ -415,34 +414,33 @@ def build_module_A(
 
 
 # ===================================================================
-#  Klasse B  —  Custom SCF + DIIS-Beschleunigung
+#  Model B  —  Custom SCF + DIIS acceleration
 # ===================================================================
 #
-#  Modell B erweitert Modell A um DIIS (Direct Inversion of the
-#  Iterative Subspace, Pulay 1980).  DIIS speichert die letzten D
-#  Fock-Matrizen und deren Fehlervektoren (FPS - SPF) und
-#  extrapoliert daraus eine bessere Fock-Matrix.
+#  Model B extends Model A with DIIS (Direct Inversion of the
+#  Iterative Subspace, Pulay 1980).  DIIS stores the last D Fock
+#  matrices and their error vectors (FPS - SPF) and extrapolates
+#  a better Fock matrix from them.
 #
-#  WARUM DIIS?
+#  WHY DIIS?
 #
-#  Modell A konvergiert in ~9 (H2O) bzw. ~8 (CH4) Iterationen.
-#  Mit DIIS sinkt das auf ~5-6 Iterationen — nochmal ~40% weniger
-#  coulomb_jk-Aufrufe.  Besonders bei schwer konvergierenden
-#  Systemen (polare Molekuele, kleine HOMO-LUMO Luecke) bringt
-#  DIIS den entscheidenden Vorteil.
+#  Model A converges in ~9 (H2O) or ~8 (CH4) iterations.  With DIIS
+#  this drops to ~5-6 iterations — another ~40% fewer coulomb_jk
+#  calls.  Especially for hard-to-converge systems (polar molecules,
+#  small HOMO-LUMO gap) DIIS provides the decisive advantage.
 #
-#  DIIS-ALGORITHMUS:
+#  DIIS ALGORITHM:
 #
-#  1. Baue Fock-Matrix F und Fehlervektor e = FPS - SPF
-#  2. Speichere F und e in der History (letzte D Eintraege)
-#  3. Baue B-Matrix: B_ij = <e_i | e_j>  (D x D)
-#  4. Loese B^{-1} @ 1 via Eigenzerlegung (numerisch stabil)
-#  5. Normiere Koeffizienten: c_i = c_i / sum(c)
-#  6. Extrapoliere: F_diis = sum_i c_i * F_i
-#  7. Verwende F_diis statt F fuer die Diagonalisierung
+#  1. Build Fock matrix F and error vector e = FPS - SPF
+#  2. Store F and e in the history (last D entries)
+#  3. Build B-matrix: B_ij = <e_i | e_j>  (D x D)
+#  4. Solve B^{-1} @ 1 via eigenvalue decomposition (numerically stable)
+#  5. Normalize coefficients: c_i = c_i / sum(c)
+#  6. Extrapolate: F_diis = sum_i c_i * F_i
+#  7. Use F_diis instead of F for the diagonalization
 #
-#  Fuer die ersten D Iterationen (History noch nicht voll) wird
-#  die rohe Fock-Matrix verwendet (kein DIIS).
+#  For the first D iterations (history not yet full) the raw Fock
+#  matrix is used (no DIIS).
 #
 # ===================================================================
 
@@ -454,31 +452,31 @@ def build_module_B(
     tol: float = 1e-8,
     diis_depth: int = 4,
 ):
-    """Klasse-B SCF-Modul: Modell A + DIIS-Beschleunigung.
+    """Model-B SCF module: Model A + DIIS acceleration.
 
     Parameters
     ----------
     atoms : list of (symbol, [x, y, z])
-        Molekuelgeometrie in Angstrom.
+        Molecular geometry in Angstrom.
     basis_info : BasisInfo
-        Ergebnis von ``extract_basis(atoms, basis_name)``.
+        Result of ``extract_basis(atoms, basis_name)``.
     max_iter : int
-        Maximale SCF-Iterationen.
+        Maximum SCF iterations.
     tol : float
-        Konvergenzschwelle fuer |dE| in Hartree.
+        Convergence threshold for |dE| in Hartree.
     diis_depth : int
-        Anzahl gespeicherter Fock/Error-Paare (D).
+        Number of stored Fock/error pairs (D).
 
     Returns
     -------
     ir.Module
-        Traced Modul fuer ``uniqx.preflight()`` / ``uniqx.submit()``.
+        Traced module for ``uniqx.preflight()`` / ``uniqx.submit()``.
     """
     if not _UNIQX_AVAILABLE:
         raise ImportError("uniqx SDK is required to build the traced module.")
 
     # ------------------------------------------------------------------
-    # Compile-time Konstanten
+    # Compile-time constants
     # ------------------------------------------------------------------
     n       = basis_info.n_basis
     n2      = n * n
@@ -491,16 +489,16 @@ def build_module_B(
     D       = diis_depth
 
     # ------------------------------------------------------------------
-    # Carry-Layout (erweitert gegenueber Modell A)
+    # Carry layout (extended compared to Model A)
     # ------------------------------------------------------------------
-    #   Offset              Feld                Groesse   Zweck
+    #   Offset              Field               Size      Purpose
     #   ──────              ────                ───────   ─────
-    #   0                   Dichtematrix P      n2        aktuelle Dichte
-    #   n2                  Fock-History FH     D*n2      letzte D Fock-Matrizen
-    #   n2 + D*n2           Error-History EH    D*n2      letzte D Fehlervektoren
-    #   (1+2D)*n2           Energie E           1         aktuelle Gesamtenergie
-    #   (1+2D)*n2 + 1       Delta-E dE          1         Energieaenderung
-    #   (1+2D)*n2 + 2       Counter ct          1         zaehlt von max_iter runter
+    #   0                   Density matrix P    n2        current density
+    #   n2                  Fock history FH     D*n2      last D Fock matrices
+    #   n2 + D*n2           Error history EH    D*n2      last D error vectors
+    #   (1+2D)*n2           Energy E            1         current total energy
+    #   (1+2D)*n2 + 1       Delta-E dE          1         energy change
+    #   (1+2D)*n2 + 2       Counter ct          1         counts down from max_iter
     #
     carry_size = (1 + 2 * D) * n2 + 3
 
@@ -512,14 +510,14 @@ def build_module_B(
     OFF_CT = OFF_DE + 1
 
     # ==================================================================
-    # Traced Funktion
+    # Traced function
     # ==================================================================
 
     @to_module
     def _scf(exps_in, coeffs_in, centers_in, ang_in, atom_coords_in, charges_in):
 
         # ==============================================================
-        # PHASE 1:  Inputs reshapen
+        # PHASE 1:  Reshape inputs
         # ==============================================================
         exps    = ux.reshape(exps_in,    shape=[n, np_], result_type=T("f64", [n, np_]))
         coeffs  = ux.reshape(coeffs_in,  shape=[n, np_], result_type=T("f64", [n, np_]))
@@ -530,7 +528,7 @@ def build_module_B(
         )
 
         # ==============================================================
-        # PHASE 2:  Ein-Elektronen-Integrale
+        # PHASE 2:  One-electron integrals
         # ==============================================================
         s_flat = overlap(exps, coeffs, centers, ang,
                          n_basis=n, n_prim=np_, lmax=lmax)
@@ -545,7 +543,7 @@ def build_module_B(
         hcore_mat = ux.reshape(hcore_flat, shape=[n, n], result_type=T("f64", [n, n]))
 
         # ==============================================================
-        # PHASE 3:  Orthogonalisierungsmatrix  X = S^{-1/2}
+        # PHASE 3:  Orthogonalization matrix  X = S^{-1/2}
         # ==============================================================
         eigvals, eigvecs = ux.eigs(s_mat, hermitian=True, k=n, which="smallest")
         keep          = ux.compare(eigvals, 1e-7, direction=">")
@@ -570,41 +568,41 @@ def build_module_B(
         c0_t     = ux.transpose(c0, [1, 0], result_type=T("f64", [n_occ, n]))
         p_init   = ux.matmul(c0, c0_t) * 2.0
 
-        # Initiale Fock-Matrix
+        # Initial Fock matrix
         j0_flat, k0_flat = coulomb_jk(exps, coeffs, centers, ang, p_init,
                                       n_basis=n, n_prim=np_, lmax=lmax)
         j0 = ux.reshape(j0_flat, shape=[n, n], result_type=T("f64", [n, n]))
         k0 = ux.reshape(k0_flat, shape=[n, n], result_type=T("f64", [n, n]))
         f_init = hcore_mat + j0 - k0 * 0.5
 
-        # Initiale Energie
+        # Initial energy
         ph0    = ux.matmul(p_init, hcore_mat + f_init)
         e_el0  = ux.trace(ph0, result_type=T("f64", [])) * 0.5
         e_tot0 = e_el0 + e_nuc
 
         # ==============================================================
-        # PHASE 5:  Carry packen
+        # PHASE 5:  Pack carry
         # ==============================================================
         # Layout: [P | FH (D x n2) | EH (D x n2) | E | dE | ct]
         #
-        # Die Fock- und Error-History starten mit Nullen.
-        # Erst im Loop werden sie gefuellt.
+        # The Fock and error history start with zeros.
+        # They are filled during the loop.
         p_flat_init = ux.reshape(p_init,  shape=[n2], result_type=T("f64", [n2]))
         f_flat_init = ux.reshape(f_init,  shape=[n2], result_type=T("f64", [n2]))
         e_1         = ux.reshape(e_tot0,  shape=[1],  result_type=T("f64", [1]))
 
-        # Hilfsskalar fuer Null-Tensoren
+        # Helper scalar for zero tensors
         z1 = ux.slice(p_flat_init,
                        start_indices=[0], limit_indices=[1],
                        result_type=T("f64", [1])) * 0.0
         de_init = z1 + 1e10
         ct_init = z1 + float(max_iter)
 
-        # Fock-History: D Slots, alle auf Null
-        # Error-History: D Slots, alle auf Null
-        fh_init = p_flat_init * 0.0   # [n2] Nullen
-        eh_init = p_flat_init * 0.0   # [n2] Nullen
-        # Dupliziere D-mal
+        # Fock history: D slots, all zeros
+        # Error history: D slots, all zeros
+        fh_init = p_flat_init * 0.0   # [n2] zeros
+        eh_init = p_flat_init * 0.0   # [n2] zeros
+        # Duplicate D times
         fh_full = fh_init
         eh_full = eh_init
         for _i in range(D - 1):
@@ -619,7 +617,7 @@ def build_module_B(
         )
 
         # ==============================================================
-        # PHASE 6:  while_loop mit DIIS
+        # PHASE 6:  while_loop with DIIS
         # ==============================================================
 
         def scf_cond(carry):
@@ -636,7 +634,7 @@ def build_module_B(
             return indicator > 0.5
 
         def scf_body(carry):
-            # ---- Carry auspacken ----
+            # ---- Unpack carry ----
             p_flat = ux.slice(carry,
                               start_indices=[OFF_P], limit_indices=[OFF_P + n2],
                               result_type=T("f64", [n2]))
@@ -655,21 +653,21 @@ def build_module_B(
 
             density = ux.reshape(p_flat, shape=[n, n], result_type=T("f64", [n, n]))
 
-            # ---- Fock-Matrix bauen ----
+            # ---- Build Fock matrix ----
             j_flat, k_flat = coulomb_jk(exps, coeffs, centers, ang, density,
                                         n_basis=n, n_prim=np_, lmax=lmax)
             j_mat = ux.reshape(j_flat, shape=[n, n], result_type=T("f64", [n, n]))
             k_mat = ux.reshape(k_flat, shape=[n, n], result_type=T("f64", [n, n]))
             fock  = hcore_mat + j_mat - k_mat * 0.5
 
-            # ---- OPT 6: DIIS — Fehlervektor berechnen ----
-            # e = FPS - SPF  (Kommutator, soll bei Konvergenz -> 0)
+            # ---- OPT 6: DIIS — compute error vector ----
+            # e = FPS - SPF  (commutator, should go to 0 at convergence)
             fps = ux.matmul(ux.matmul(fock, density), s_mat)
             spf = ux.matmul(ux.matmul(s_mat, density), fock)
             ef  = ux.reshape(fps - spf, shape=[n2], result_type=T("f64", [n2]))
             ff  = ux.reshape(fock,      shape=[n2], result_type=T("f64", [n2]))
 
-            # ---- History rotieren: aeltesten Eintrag raus, neuen rein ----
+            # ---- Rotate history: drop oldest entry, insert new one ----
             # Shift: [slot1, slot2, ..., slotD] -> [slot2, ..., slotD, new]
             ofh = ux.slice(fh, start_indices=[n2], limit_indices=[D * n2],
                            result_type=T("f64", [(D - 1) * n2]))
@@ -681,13 +679,13 @@ def build_module_B(
             neh = ux.concatenate(oeh, ef, axis=0,
                                  result_type=T("f64", [D * n2]))
 
-            # ---- DIIS: B-Matrix bauen und loesen ----
-            # B_ij = <e_i | e_j>   (D x D symmetrische Matrix)
+            # ---- DIIS: Build and solve B-matrix ----
+            # B_ij = <e_i | e_j>   (D x D symmetric matrix)
             em = ux.reshape(neh, shape=[D, n2], result_type=T("f64", [D, n2]))
             emt = ux.transpose(em, [1, 0], result_type=T("f64", [n2, D]))
             bmat = ux.matmul(em, emt)   # [D, D]
 
-            # B^{-1} via Eigenzerlegung (numerisch stabil)
+            # B^{-1} via eigenvalue decomposition (numerically stable)
             bv, bw = ux.eigs(bmat, hermitian=True, k=D, which="smallest")
             clamped_bv = ux.max(bv, 1e-12)
             inv_bv = ux.div(1.0, clamped_bv)
@@ -698,13 +696,13 @@ def build_module_B(
             bwt = ux.transpose(bw, [1, 0], result_type=T("f64", [D, D]))
             binv = ux.matmul(sv, bwt)   # [D, D]
 
-            # c = B^{-1} @ 1, normiert auf sum(c) = 1
+            # c = B^{-1} @ 1, normalized to sum(c) = 1
             ones_col = ux.reshape(inv_bv * 0.0 + 1.0,
                                   shape=[D, 1], result_type=T("f64", [D, 1]))
             cr = ux.matmul(binv, ones_col)   # [D, 1]
             cf = ux.reshape(cr, shape=[D], result_type=T("f64", [D]))
             cs = ux.einsum(cf, subscripts="i->", result_type=T("f64", []))
-            cn = ux.div(cf, cs + 1e-20)   # normierte Koeffizienten [D]
+            cn = ux.div(cf, cs + 1e-20)   # normalized coefficients [D]
 
             # F_diis = sum_i c_i * F_i
             fm = ux.reshape(nfh, shape=[D, n2], result_type=T("f64", [D, n2]))
@@ -712,9 +710,9 @@ def build_module_B(
                            result_type=T("f64", [n2]))
             fdiis = ux.reshape(fd, shape=[n, n], result_type=T("f64", [n, n]))
 
-            # ---- Blending: Rohe Fock fuer erste D Iterationen ----
-            # Counter startet bei max_iter, DIIS ab Iteration D.
-            # use_diis wenn counter < max_iter - D
+            # ---- Blending: raw Fock for the first D iterations ----
+            # Counter starts at max_iter, DIIS from iteration D onward.
+            # use_diis when counter < max_iter - D
             ct_s = ux.reshape(ct, shape=[], result_type=T("f64", []))
             diis_threshold = float(max_iter - D) - 0.5
             use_diis = ct_s < diis_threshold
@@ -724,7 +722,7 @@ def build_module_B(
             fock_use_flat = ux.select(use_diis, fdiis_flat, fock_raw_flat)
             fock_use = ux.reshape(fock_use_flat, shape=[n, n], result_type=T("f64", [n, n]))
 
-            # ---- Diagonalisieren mit der (ggf. DIIS-) Fock-Matrix ----
+            # ---- Diagonalize with the (possibly DIIS-) Fock matrix ----
             fp = ux.matmul(ux.matmul(x_t, fock_use), x_mat)
             _eps, cp = ux.eigs(fp, hermitian=True, k=n_occ, which="smallest")
             c_occ    = ux.matmul(x_mat, cp)
@@ -732,13 +730,13 @@ def build_module_B(
             p_new    = ux.matmul(c_occ, c_occ_t) * 2.0
             p_new_flat = ux.reshape(p_new, shape=[n2], result_type=T("f64", [n2]))
 
-            # ---- Energie ----
+            # ---- Energy ----
             p_final = ux.reshape(p_new_flat, shape=[n, n], result_type=T("f64", [n, n]))
             ph      = ux.matmul(p_final, hcore_mat + fock)
             e_el    = ux.trace(ph, result_type=T("f64", [])) * 0.5
             e_tot   = e_el + e_nuc
 
-            # ---- Carry neu packen ----
+            # ---- Repack carry ----
             e_new  = ux.reshape(e_tot, shape=[1], result_type=T("f64", [1]))
             de_new = e_new - e_prev
             ct_new = ct - 1.0
@@ -748,10 +746,10 @@ def build_module_B(
                 axis=0, result_type=T("f64", [carry_size]),
             )
 
-        # ---- Loop ausfuehren ----
+        # ---- Run loop ----
         conv_carry = ux.while_loop(scf_cond, scf_body, carry_init)
 
-        # ---- Energie extrahieren ----
+        # ---- Extract energy ----
         e_final = ux.slice(conv_carry,
                            start_indices=[OFF_E], limit_indices=[OFF_E + 1],
                            result_type=T("f64", [1]))
@@ -770,17 +768,17 @@ def build_module_B(
 
 
 # ===================================================================
-#  Klasse C  —  Robuste Defaults fuer grosse Molekuele
+#  Model C  —  Robust defaults for large molecules
 # ===================================================================
 #
-#  Modell C ist algorithmisch identisch mit Modell B, aber mit
-#  konservativeren Parametern fuer groessere Systeme:
+#  Model C is algorithmically identical to Model B, but with more
+#  conservative parameters for larger systems:
 #
-#  - D=6 statt D=4  (tiefere DIIS-History fuer schwere Konvergenz)
-#  - max_iter=100    (mehr Spielraum fuer langsame Konvergenz)
+#  - D=6 instead of D=4  (deeper DIIS history for difficult convergence)
+#  - max_iter=100         (more margin for slow convergence)
 #
-#  Einsatz:  CH3OH, groessere Basissaetze (6-31g, cc-pVDZ),
-#            Uebergangsmetalle, Systeme mit kleiner HOMO-LUMO Luecke.
+#  Use cases:  CH3OH, larger basis sets (6-31g, cc-pVDZ),
+#              transition metals, systems with small HOMO-LUMO gap.
 #
 # ===================================================================
 
@@ -792,28 +790,28 @@ def build_module_C(
     tol: float = 1e-8,
     diis_depth: int = 6,
 ):
-    """Klasse-C SCF-Modul: Modell B mit robusten Defaults.
+    """Model-C SCF module: Model B with robust defaults.
 
-    Gleicher Algorithmus wie Modell B, aber mit tieferer DIIS-History
-    (D=6) und mehr Iterationen (max_iter=100) fuer grosse Molekuele.
+    Same algorithm as Model B, but with deeper DIIS history (D=6) and
+    more iterations (max_iter=100) for large molecules.
 
     Parameters
     ----------
     atoms : list of (symbol, [x, y, z])
-        Molekuelgeometrie in Angstrom.
+        Molecular geometry in Angstrom.
     basis_info : BasisInfo
-        Ergebnis von ``extract_basis(atoms, basis_name)``.
+        Result of ``extract_basis(atoms, basis_name)``.
     max_iter : int
-        Maximale SCF-Iterationen.
+        Maximum SCF iterations.
     tol : float
-        Konvergenzschwelle fuer |dE| in Hartree.
+        Convergence threshold for |dE| in Hartree.
     diis_depth : int
-        Anzahl gespeicherter Fock/Error-Paare (D).
+        Number of stored Fock/error pairs (D).
 
     Returns
     -------
     ir.Module
-        Traced Modul fuer ``uniqx.preflight()`` / ``uniqx.submit()``.
+        Traced module for ``uniqx.preflight()`` / ``uniqx.submit()``.
     """
     return build_module_B(
         atoms, basis_info,
@@ -824,33 +822,33 @@ def build_module_C(
 
 
 # ===================================================================
-#  Automatische Modellwahl  —  Ein Einstiegspunkt fuer alles
+#  Automatic model selection  —  one entry point for everything
 # ===================================================================
 #
-#  build_module() waehlt automatisch die beste Klasse basierend auf
-#  der Problemgroesse (n_basis / n_atoms):
+#  build_module() automatically selects the best model based on the
+#  problem size (n_basis / n_atoms):
 #
-#    n_basis <= 9   → Modell A  (schnell, kleiner Carry)
-#    n_basis <= 20  → Modell B  (DIIS, D=4)
-#    n_basis >  20  → Modell C  (DIIS, D=6, max_iter=100)
+#    n_basis <= 9   → Model A  (fast, small carry)
+#    n_basis <= 20  → Model B  (DIIS, D=4)
+#    n_basis >  20  → Model C  (DIIS, D=6, max_iter=100)
 #
-#  Schwellenwerte basieren auf typischen Molekuelgroessen:
+#  Thresholds are based on typical molecular sizes:
 #    H2O/sto-3g   n=7   → A
 #    CH4/sto-3g   n=9   → A
 #    CH3OH/sto-3g n=14  → B
 #    H2O/6-31g    n=13  → B
-#    groessere    n>20  → C
+#    larger       n>20  → C
 #
 # ===================================================================
 
 
 def _classify(basis_info):
-    """Bestimmt die Modellklasse basierend auf Problemgroesse.
+    """Determines the model class based on problem size.
 
     Returns
     -------
     str
-        "A", "B" oder "C"
+        "A", "B" or "C"
     """
     n = basis_info.n_basis
     if n <= 9:
@@ -862,27 +860,27 @@ def _classify(basis_info):
 
 
 def build_module(atoms, basis_info, max_iter=None, tol=1e-8, model=None):
-    """Haupteinstiegspunkt — waehlt automatisch die beste Klasse.
+    """Main entry point — automatically selects the best model.
 
     Parameters
     ----------
     atoms : list of (symbol, [x, y, z])
-        Molekuelgeometrie in Angstrom.
+        Molecular geometry in Angstrom.
     basis_info : BasisInfo
-        Ergebnis von ``extract_basis(atoms, basis_name)``.
+        Result of ``extract_basis(atoms, basis_name)``.
     max_iter : int or None
-        Maximale Iterationen.  Wenn None, wird der Klassen-Default verwendet
+        Maximum iterations.  If None, the model default is used
         (A/B: 50, C: 100).
     tol : float
-        Konvergenzschwelle fuer |dE| in Hartree.
+        Convergence threshold for |dE| in Hartree.
     model : str or None
-        Erzwingt eine Klasse ("A", "B", "C").  Wenn None, wird automatisch
-        basierend auf n_basis gewaehlt.
+        Forces a model ("A", "B", "C").  If None, automatically selected
+        based on n_basis.
 
     Returns
     -------
     tuple(ir.Module, str)
-        (Traced Modul, gewaehlte Klasse als String)
+        (Traced module, selected model as string)
     """
     if model is None:
         model = _classify(basis_info)
@@ -898,17 +896,17 @@ def build_module(atoms, basis_info, max_iter=None, tol=1e-8, model=None):
         mi = max_iter if max_iter is not None else 100
         mod = build_module_C(atoms, basis_info, max_iter=mi, tol=tol)
     else:
-        raise ValueError(f"Unbekanntes Modell: {model!r}. Erlaubt: A, B, C")
+        raise ValueError(f"Unknown model: {model!r}. Allowed: A, B, C")
 
     return mod, model
 
 
-# Abwaertskompatibilitaet
+# Backwards compatibility
 custom_scf_module = build_module
 
 
 def compare_modules(atoms, basis_info, max_iter=50):
-    """Tracet alle Modelle + Built-in, gibt Op-Counts und Module zurueck."""
+    """Traces all models + built-in, returns op counts and modules."""
     if not _UNIQX_AVAILABLE:
         raise ImportError("uniqx SDK is required.")
 

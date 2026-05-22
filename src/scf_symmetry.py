@@ -14,6 +14,7 @@ correct irrep decomposition, then does the SCF loop ourselves.
 
 from __future__ import annotations
 
+import os
 import time
 import numpy as np
 from dataclasses import dataclass, field
@@ -400,7 +401,7 @@ MOLECULES = {
 
 if __name__ == "__main__":
     import sys
-    sys.path.insert(0, "/Users/leander/Desktop/final-submission2/src")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
     from scf_numpy import scf_standard, scf_optimized
     from pyscf_baseline import rhf_reference
