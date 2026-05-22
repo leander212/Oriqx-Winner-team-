@@ -1,0 +1,79 @@
+Date     : 2026-05-22 10:37:25
+Molecules: 18    Basis sets: ['sto-3g', '6-31g']
+Accuracy threshold: 1e-03 Ha (error above this is flagged)
+
++------+-----------+----------+----------------+----------------+---------+------------+----------------+---------+------------+----------+------------------------------+
+| #    | Molecule  | Basis    | Ref (Ha)       | Std (Ha)       | Std it  | Std err    | Opt (Ha)       | Opt it  | Opt err    | Speedup  | Status                       |
++------+-----------+----------+----------------+----------------+---------+------------+----------------+---------+------------+----------+------------------------------+
+| 1    | H2        | sto-3g   | -1.116759      | -1.116759      | 3       | 0.000e+00  | -1.116759      | 2       | 0.000e+00  | 1.50x    | OK                           |
+| 2    | H2        | 6-31g    | -1.126755      | -1.126755      | 11      | 1.623e-09  | -1.126755      | 9       | 3.173e-11  | 1.22x    | OK                           |
+| 3    | ! HeH+    | sto-3g   | —              | —              | —       | —          | —              | —       | —          | —        | REF_FAILED                   |
+| 4    | ! HeH+    | 6-31g    | —              | —              | —       | —          | —              | —       | —          | —        | REF_FAILED                   |
+| 5    | LiH       | sto-3g   | -7.861993      | -7.861993      | 21      | 9.398e-09  | -7.861993      | 8       | 1.421e-14  | 2.62x    | OK                           |
+| 6    | LiH       | 6-31g    | -7.979280      | -7.979280      | 17      | 3.562e-09  | -7.979280      | 10      | 3.874e-11  | 1.70x    | OK                           |
+| 7    | BeH2      | sto-3g   | -15.559838     | -15.559838     | 11      | 2.051e-09  | -15.559838     | 8       | 1.350e-13  | 1.38x    | OK                           |
+| 8    | BeH2      | 6-31g    | -15.759372     | -15.759372     | 14      | 1.966e-09  | -15.759372     | 9       | 6.687e-10  | 1.56x    | OK                           |
+| 9    | H2O       | sto-3g   | -74.963023     | -74.963023     | 20      | 5.017e-09  | -74.963023     | 9       | 1.677e-12  | 2.22x    | OK                           |
+| 10   | H2O       | 6-31g    | -75.983974     | -75.983974     | 46      | 3.045e-09  | -75.983974     | 15      | 2.111e-09  | 3.07x    | OK                           |
+| 11   | NH3       | sto-3g   | -55.454344     | -55.454344     | 19      | 4.077e-09  | -55.454344     | 9       | 8.372e-10  | 2.11x    | OK                           |
+| 12   | NH3       | 6-31g    | -56.160665     | -56.160665     | 39      | 3.131e-09  | -56.160665     | 14      | 2.885e-10  | 2.79x    | OK                           |
+| 13   | HF        | sto-3g   | -98.570780     | -98.570780     | 13      | 2.123e-09  | -98.570780     | 7       | 8.527e-14  | 1.86x    | OK                           |
+| 14   | HF        | 6-31g    | -99.983409     | -99.983409     | 41      | 1.985e-09  | -99.983409     | 13      | 5.289e-11  | 3.15x    | OK                           |
+| 15   | CH4       | sto-3g   | -39.726809     | -39.726809     | 15      | 1.125e-09  | -39.726809     | 8       | 8.733e-12  | 1.88x    | OK                           |
+| 16   | CH4       | 6-31g    | -40.180488     | -40.180488     | 28      | 1.323e-09  | -40.180488     | 11      | 9.597e-11  | 2.55x    | OK                           |
+| 17   | ! CO      | sto-3g   | -111.224559    | -111.224532    | 50      | 2.658e-05  | -111.224559    | 14      | 0.000e+00  | 3.57x    | STD_NOT_CONVERGED            |
+| 18   | ! CO      | 6-31g    | -112.667205    | -102.355627    | 50      | 1.031e+01  | -112.667205    | 15      | 8.828e-10  | 3.33x    | STD_NOT_CONVERGED,STD_INAC…  |
+| 19   | ! N2      | sto-3g   | -107.495975    | -107.495975    | 40      | 3.155e-09  | -106.766594    | 8       | 7.294e-01  | 5.00x    | OPT_INACCURATE               |
+| 20   | N2        | 6-31g    | -108.867746    | -108.867746    | 17      | 3.923e-09  | -108.867746    | 12      | 2.800e-10  | 1.42x    | OK                           |
+| 21   | ! O2      | sto-3g   | -147.551127    | -147.015899    | 15      | 5.352e-01  | -147.015899    | 8       | 5.352e-01  | 1.88x    | STD_INACCURATE,OPT_INACCUR…  |
+| 22   | O2        | 6-31g    | -149.461376    | -149.461376    | 22      | 8.494e-10  | -149.461376    | 12      | 4.006e-10  | 1.83x    | OK                           |
+| 23   | F2        | sto-3g   | -195.967434    | -195.967434    | 15      | 1.047e-09  | -195.967434    | 9       | 1.705e-13  | 1.67x    | OK                           |
+| 24   | F2        | 6-31g    | -198.646097    | -198.646097    | 25      | 1.757e-09  | -198.646097    | 12      | 2.649e-11  | 2.08x    | OK                           |
+| 25   | CO2       | sto-3g   | -185.064696    | -185.064696    | 29      | 2.108e-09  | -185.064696    | 10      | 1.133e-10  | 2.90x    | OK                           |
+| 26   | ! CO2     | 6-31g    | -187.514949    | -187.514946    | 50      | 2.804e-06  | -187.514949    | 15      | 1.157e-09  | 3.33x    | STD_NOT_CONVERGED            |
+| 27   | H2O2      | sto-3g   | -148.738326    | -148.738326    | 28      | 1.478e-08  | -148.738326    | 13      | 4.392e-10  | 2.15x    | OK                           |
+| 28   | H2O2      | 6-31g    | -150.705326    | -150.705326    | 32      | 2.248e-09  | -150.705326    | 16      | 2.526e-09  | 2.00x    | OK                           |
+| 29   | CH3OH     | sto-3g   | -113.542103    | -113.542103    | 19      | 2.435e-09  | -113.542103    | 14      | 2.837e-10  | 1.36x    | OK                           |
+| 30   | ! CH3OH   | 6-31g    | -114.984602    | -106.546085    | 50      | 8.439e+00  | -114.984602    | 17      | 9.093e-10  | 2.94x    | STD_NOT_CONVERGED,STD_INAC…  |
+| 31   | C2H4      | sto-3g   | -77.072088     | -77.072088     | 15      | 1.557e-09  | -77.072088     | 10      | 2.702e-10  | 1.50x    | OK                           |
+| 32   | C2H4      | 6-31g    | -78.003574     | -78.003574     | 26      | 9.187e-10  | -78.003574     | 12      | 1.098e-09  | 2.17x    | OK                           |
+| 33   | C2H6      | sto-3g   | -78.306060     | -78.306060     | 16      | 3.494e-10  | -78.306060     | 8       | 2.702e-08  | 2.00x    | OK                           |
+| 34   | C2H6      | 6-31g    | -79.197371     | -79.197371     | 31      | 1.845e-09  | -79.197371     | 12      | 4.116e-10  | 2.58x    | OK                           |
+| 35   | ! BOGUS   | sto-3g   | —              | —              | —       | —          | —              | —       | —          | —        | REF_FAILED                   |
+| 36   | ! BOGUS   | 6-31g    | —              | —              | —       | —          | —              | —       | —          | —        | REF_FAILED                   |
++------+-----------+----------+----------------+----------------+---------+------------+----------------+---------+------------+----------+------------------------------+
+
+Summary: 36 runs, 26 OK, 10 FLAGGED
+
+Flagged molecules (details):
+  ! HeH+      / sto-3g   — REF_FAILED
+      ref exception : RuntimeError: Electron number 3 and spin 0 are not consistent
+Note mol.spi
+  ! HeH+      / 6-31g    — REF_FAILED
+      ref exception : RuntimeError: Electron number 3 and spin 0 are not consistent
+Note mol.spi
+  ! CO        / sto-3g   — STD_NOT_CONVERGED
+  ! CO        / 6-31g    — STD_NOT_CONVERGED,STD_INACCURATE
+      std error vs PySCF : 1.031e+01 Ha
+  ! N2        / sto-3g   — OPT_INACCURATE
+      opt error vs PySCF : 7.294e-01 Ha
+  ! O2        / sto-3g   — STD_INACCURATE,OPT_INACCURATE
+      std error vs PySCF : 5.352e-01 Ha
+      opt error vs PySCF : 5.352e-01 Ha
+  ! CO2       / 6-31g    — STD_NOT_CONVERGED
+  ! CH3OH     / 6-31g    — STD_NOT_CONVERGED,STD_INACCURATE
+      std error vs PySCF : 8.439e+00 Ha
+  ! BOGUS     / sto-3g   — REF_FAILED
+      ref exception : BasisNotFoundError: Basis set not found for X
+  ! BOGUS     / 6-31g    — REF_FAILED
+      ref exception : BasisNotFoundError: Basis set not found for X
+
+Legend:
+  Std  = scf_standard  (D=0 init, no DIIS)
+  Opt  = scf_optimized (core-H guess + DIIS)
+  '! '  prefix on the Molecule column marks a flagged row
+  Status flags:
+    REF_FAILED        — PySCF reference itself errored
+    STD/OPT_CRASHED   — algorithm raised an exception
+    STD/OPT_NOT_CONVERGED — hit max_iter without |dE|<1e-8
+    STD/OPT_INACCURATE    — |E - E_PySCF| > 1 mHa
